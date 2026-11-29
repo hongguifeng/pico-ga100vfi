@@ -903,10 +903,9 @@ int main(void) {
             printf("PEX_RST_BUF* released\n");
         }
         else if (c == 'b') {
-            multicore_reset_core1();
             hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
-            printf("BOOTSEL\n");
-            sleep_ms(50);
+            // No printf here: stdio_usb can block when the CDC host has stopped
+            // draining, and then reset_usb_boot() is never reached.
             reset_usb_boot(0, 0);
         }
     }
