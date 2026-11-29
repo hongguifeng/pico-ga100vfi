@@ -53,7 +53,7 @@ class Report:
 
 class Card:
     def __init__(self, port: str = PORT, baud: int = 115200):
-        self.s = serial.Serial(port, baud, timeout=0.02)
+        self.s = serial.Serial(port, baud, timeout=0.02, write_timeout=1.0)
         time.sleep(0.05)
         self.s.reset_input_buffer()
 
