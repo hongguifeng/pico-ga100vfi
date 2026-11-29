@@ -842,7 +842,14 @@ int main(void) {
 
     char line[96];
     int ll = -1;
+    extern volatile int bootsel_requested;
     while (true) {
+        if (bootsel_requested) {
+            bootsel_requested = 0;
+            multicore_reset_core1();
+            hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
+            reset_usb_boot(0, 0);
+        }
         int c = getchar_timeout_us(1000);
         if (c == PICO_ERROR_TIMEOUT) continue;
         if (ll >= 0) {
