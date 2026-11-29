@@ -43,8 +43,18 @@ else()
     message(STATUS "pico-ga100vfi: normal build (stock clocks, no ADC)")
 endif()
 
-add_executable(pwmvid pwmvid.c)
+add_executable(pwmvid pwmvid.c reset_1200.c)
 target_compile_definitions(pwmvid PRIVATE ${BOARD_DEFS})
+# pico_stdio_usb links tinyusb_device, which defines LIB_TINYUSB_DEVICE and makes
+# the SDK defaults for these two reset paths 0. Force them on so both
+# SET_LINE_CODING 1200 and the vendor reset interface are real callbacks, not
+# TinyUSB weak stubs. See logs/99-pico-flash-root-cause-2026-11-29.md.
+target_compile_definitions(pwmvid PRIVATE
+    PICO_STDIO_USB_ENABLE_RESET_VIA_VENDOR_INTERFACE=1
+    PICO_STDIO_USB_RESET_INTERFACE_SUPPORT_RESET_TO_BOOTSEL=1
+    PICO_STDIO_USB_ENABLE_RESET_VIA_BAUD_RATE=1
+    PICO_STDIO_USB_RESET_MAGIC_BAUD_RATE=1200
+)
 target_link_libraries(pwmvid
     pico_stdlib
     hardware_adc
