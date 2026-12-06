@@ -68,6 +68,16 @@ static void dwt_init(void) {
 
  #define PEX_RST_PIN  PIN_PEX_RST
 
+// RP2350-E9 (A2 stepping): a Bank 0 pad with IE=1 and OE=0 sources ~120 uA
+// when its voltage is between VIL and VIH.  PEX_RST idles at 1.8 V on a 3.3 V
+// bank, i.e. exactly that region, so an input-enabled high-Z GP22 is not a
+// true high-Z: it would inject current into the card's 1.8 V net (worst during
+// rail sequencing) and load the release edge.  Keep IE off while idle; enable
+// it only around the reset-release edge measurement (2026-12-07).
+static inline void pex_rst_input_enable(bool enabled) {
+    gpio_set_input_enabled(PEX_RST_PIN, enabled);
+}
+
 // PMBus VOUT_COMMAND: 6.25 mV/LSB.
 #define VID_LSB_MV   6.25f
 
@@ -148,6 +158,7 @@ static void card_ctl_init(void) {
     gpio_init(PEX_RST_PIN);
     gpio_disable_pulls(PEX_RST_PIN);
     gpio_set_dir(PEX_RST_PIN, GPIO_IN);
+    pex_rst_input_enable(false);   // RP2350-E9: idle high-Z must be true high-Z
 }
 
 static void pulse_low(uint pin, uint32_t ms) {
@@ -159,6 +170,7 @@ static void pulse_low(uint pin, uint32_t ms) {
     gpio_set_dir(pin, GPIO_OUT);
     sleep_ms(ms);
     gpio_set_dir(pin, GPIO_IN);
+    gpio_set_input_enabled(pin, false);   // released: true high-Z (RP2350-E9)
 }
 
 // ------------------------------------------------------------------ GPU I2C
@@ -639,6 +651,10 @@ static void glitch_cmd(char *line) {
             if (cap && !cap_started && dwt_ok) { capture_start(); cap_started = true; }
             break;
         case GA_RST_REL:
+            // RP2350-E9: turn the input buffer on only for the release-edge
+            // measurement; it stays off for the rest of the shot (see
+            // pex_rst_input_enable).
+            pex_rst_input_enable(true);
             if (soft_ns > 0 && dwt_ok) {
                 // Soft release: alternate high-Z (net pulled up by the 10k) and
                 // driven-low with increasing high-Z time, so the 1.8 V net sees
@@ -674,6 +690,7 @@ static void glitch_cmd(char *line) {
                 }
                 g_rel_cyc = DWT_CYCCNT_REG - r0;
             }
+            pex_rst_input_enable(false);   // released: true high-Z (RP2350-E9)
             break;
         case GA_SCL_LOW: scl_hold(true); break;
         case GA_SCL_REL: scl_hold(false); break;
@@ -835,7 +852,7 @@ int main(void) {
 #endif
     printf("last reset: %s\n", reset_note);
     printf("timing: %s\n", dwt_ok ? "DWT cycle counter (6.7 ns)" : "time_us_64 (1 us)");
-    printf("commands: v=status  r=pex-reset  j/J=hold/release PEX_RST"
+    printf("commands: v=status  p=pad-status  r=pex-reset  j/J=hold/release PEX_RST"
            "  u=unlock  z=lock-status  t=timing  y=trace  c=capture  g<args>=glitch  w=revert"
            "  k/K=fast/stock profile  b=bootsel"
            "  @s/@r/@w/@q/@F/@L/@U=i2c\n");
@@ -889,6 +906,19 @@ int main(void) {
 #endif
         }
         else if (c == 't') timing_test();
+        else if (c == 'p') {
+            uint32_t pad = pads_bank0_hw->io[PEX_RST_PIN];
+            printf("PEX GP22: func=%u ie=%u od=%u pue=%u pde=%u | sio oe=%u out=%u\n",
+                   (unsigned)((io_bank0_hw->io[PEX_RST_PIN].ctrl
+                               & IO_BANK0_GPIO0_CTRL_FUNCSEL_BITS)
+                              >> IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB),
+                   !!(pad & PADS_BANK0_GPIO0_IE_BITS),
+                   !!(pad & PADS_BANK0_GPIO0_OD_BITS),
+                   !!(pad & PADS_BANK0_GPIO0_PUE_BITS),
+                   !!(pad & PADS_BANK0_GPIO0_PDE_BITS),
+                   !!(sio_hw->gpio_oe & (1u << PEX_RST_PIN)),
+                   !!(sio_hw->gpio_out & (1u << PEX_RST_PIN)));
+        }
         else if (c == 'u') unlock_cmd();
         else if (c == 'z') lock_status_cmd();
         else if (c == 'y') trace_dump(0);
@@ -903,10 +933,12 @@ int main(void) {
         else if (c == 'j') {
             gpio_put(PEX_RST_PIN, 0);   // latch low before enabling the driver
             gpio_set_dir(PEX_RST_PIN, GPIO_OUT);
+            pex_rst_input_enable(false);
             printf("PEX_RST_BUF* HELD low; send 'J' to release\n");
         }
         else if (c == 'J') {
             gpio_set_dir(PEX_RST_PIN, GPIO_IN);
+            pex_rst_input_enable(false);   // released: true high-Z (RP2350-E9)
             printf("PEX_RST_BUF* released\n");
         }
         else if (c == 'b') {

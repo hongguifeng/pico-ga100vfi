@@ -254,7 +254,9 @@ docs/
 - **Never drive `PEX_RST` high.** The firmware drives it low only and releases to
   high-Z; driving 3.3 V into that 1.8 V push-pull net can damage the buffer/GPU.
   The latch is written `0` before the pad is enabled, so turning the driver on cannot
-  source 3.3 V from a stale latch.
+  source 3.3 V from a stale latch. On RP2350 A2 the input buffer is kept off while the
+  net is high-Z (RP2350-E9 would otherwise source ~120 uA into the 1.8 V net); `p`
+  reports the pad state.
 - **Keep NVVDD protected.** After every dip the firmware restores `VOUT_COMMAND` to
   stock and hands control back to PWM-VID (`revert=1` by default, or on `campaign`
   exit / `revert`).

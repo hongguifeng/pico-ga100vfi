@@ -58,6 +58,7 @@ is the captured-rail average and is **present only in the debug build**
 | `u` | Unlock the MP2888B (password `0x7C25`) |
 | `z` | Lock status → `cml=0x<hh> pwd=<0|1> e1=0x<hh><hh> vout=0x<hh><hh>` |
 | `v` | Status → debug build: `clk=<n> MHz  nvvdd=<v.vvvv> V  sample_ns=<f>  last reset: <…>`; normal build: `clk=<n> MHz  last reset: <…>` |
+| `p` | PEX_RST pad state → `PEX GP22: func=<n> ie=<0\|1> od=<0\|1> pue=<0\|1> pde=<0\|1> \| sio oe=<0\|1> out=<0\|1>` (read-only) |
 | `y` | NVVDD trace → header `trace n=<n> sample_ns=<f>` then `<n>` hex samples; `trace: built without DEBUG` in the normal build |
 | `w` | Revert |
 | `k` / `K` | Apply `fast` / `stock` MP2888B transient-response profile |
@@ -89,6 +90,10 @@ is the captured-rail average and is **present only in the debug build**
   push-pull; driving it high would put 3.3 V on it). The output latch is written
   `0` **before** the pad is switched to output, so enabling the driver can never
   source 3.3 V even if the latch were stale.
+- On RP2350 A2, a high-Z `PEX_RST` pad keeps its input buffer disabled (`IE=0`):
+  with `IE=1` the pad sits at 1.8 V, inside the 3.3 V bank's undefined region, and
+  RP2350-E9 makes it source ~120 uA into the card's 1.8 V net. `IE` is enabled only
+  around the reset-release edge (`GA_RST_REL`), then disabled again. `p` prints it.
 - After the dip the firmware restores `VOUT_COMMAND` to the stock code and hands the
   rail back to PWM-VID mode, so an interrupted run cannot leave NVVDD low.
 - The NVVDD ADC is read-only and never gates actuation, so the sense wire
